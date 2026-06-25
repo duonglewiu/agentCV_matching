@@ -1,0 +1,17 @@
+cat <<EOT >> .gitignore
+# Môi trường và bộ nhớ đệm
+.venv/
+__pycache__/
+
+# Database và Dữ liệu cục bộ
+chroma_cv_db/
+data/
+file2_images/
+output/
+output_v2/
+temp_uploads/
+
+# File rác của HĐH
+*.Zone.Identifier
+*.pdf
+EOT
