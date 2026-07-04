@@ -1,6 +1,8 @@
+import os
 import json
 import asyncio
 import httpx
+from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -11,25 +13,26 @@ from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import JsonOutputParser
 
 router = APIRouter()
+load_dotenv()
 
 # --- LINK API TỪ BACKEND ĐỂ LẤY ĐIỂM ---
-BACKEND_GET_SCORE_URL = "https://unvaried-drool-exfoliate.ngrok-free.dev/api/v1/cvs/quality-scores"
+BACKEND_GET_SCORE_URL = "http://14.9.0.21:5226/api/v1/cvs/quality-scores"
+# BACKEND_GET_SCORE_URL = "https://api.cv.nobisoft.com.vn/api/v1/cvs/quality-scores"
 
 # --- SCHEMA ---
 class MatchRequest(BaseModel):
     query: str = Field(..., example="Tìm Dev Python có kinh nghiệm PySpark")
     top_k: int = Field(default=5, description="Số lượng CV muốn trả về")
-    offline_weight: float = Field(default=0.7, description="Trọng số điểm nền tảng (70%)")
-    matching_weight: float = Field(default=0.3, description="Trọng số điểm sát Query (30%)")
+    offline_weight: float = Field(default=0.5, description="Trọng số điểm nền tảng (70%)")
+    matching_weight: float = Field(default=0.5, description="Trọng số điểm sát Query (30%)")
 
 # --- INIT ---
 llm = ChatOpenAI(
-    openai_api_base="http://172.26.0.1:11434/v1",
-    openai_api_key="ollama",
-    model_name="qwen2.5:3b",
+    openai_api_base=os.getenv("GROQ_API_BASE"),  # Đã sửa lại đúng IP bridge của Docker
+    openai_api_key=os.getenv("GROQ_API_KEY"),
+    model_name=os.getenv("AGENT_MATCHING_MODEL"),
     temperature=0.0 
 )
-
 embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
 vector_store = Chroma(
     persist_directory="./chroma_cv_db",
@@ -44,10 +47,10 @@ match_prompt = PromptTemplate(
 YÊU CẦU HR (QUERY): {query}
 HỒ SƠ ỨNG VIÊN (CV JSON): {cv_json}
 
-LƯU Ý QUAN TRỌNG: BẮT BUỘC TRẢ LỜI 100% BẰNG TIẾNG VIỆT. TUYỆT ĐỐI KHÔNG SỬ DỤNG TIẾNG TRUNG QUỐC HAY NGÔN NGỮ KHÁC.
+LƯU Ý QUAN TRỌNG: BẮT BUỘC TRẢ LỜI 100% BẰNG TIẾNG VIỆT. ĐÁNH GIÁ TRÊN THANG ĐIỂM TỪ 0 ĐẾN 100.
 CHỈ TRẢ VỀ JSON:
 {{
-    "matching_score": 8.5,
+    "matching_score": 85,
     "matching_reason": "Giải thích 1 câu vì sao khớp/không khớp."
 }}
 """,
@@ -57,14 +60,14 @@ agent_2_chain = match_prompt | llm | parser
 
 summary_prompt = PromptTemplate(
     template="""Bạn là Giám đốc Nhân sự (HR Director). Hãy tổng hợp nhận xét dựa trên 2 nguồn điểm số sau:
-- Điểm nền tảng (Offline Score): {offline_score}/10. Lý do: {offline_reason}
-- Điểm phù hợp Query (Matching Score): {matching_score}/10. Lý do: {matching_reason}
+- Điểm nền tảng (Offline Score): {offline_score}/100. Lý do: {offline_reason}
+- Điểm phù hợp Query (Matching Score): {matching_score}/100. Lý do: {matching_reason}
 
 Hãy viết ĐÚNG 1 CÂU kết luận (overall_conclusion) cực kỳ sắc bén bằng tiếng Việt, tư vấn xem có nên phỏng vấn ứng viên này không.
 
 CHỈ TRẢ VỀ JSON:
 {{
-    "overall_conclusion": "Ứng viên có nền tảng vững chắc nhưng thiếu công nghệ lõi theo yêu cầu, có thể cân nhắc phỏng vấn vị trí thấp hơn."
+    "overall_conclusion": "Ứng viên có nền tảng vững chắc (82/100) nhưng thiếu công nghệ lõi theo yêu cầu (50/100), có thể cân nhắc phỏng vấn vị trí thấp hơn."
 }}
 """,
     input_variables=["offline_score", "offline_reason", "matching_score", "matching_reason"]

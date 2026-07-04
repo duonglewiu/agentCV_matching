@@ -3,6 +3,7 @@ import json
 import uuid
 import shutil
 import re
+from dotenv import load_dotenv
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException,BackgroundTasks
 from openai import AsyncOpenAI
 from agent_base_score import calculate_base_score_bg
@@ -10,11 +11,12 @@ import opendataloader_pdf
 import chromadb
 
 router = APIRouter()
+load_dotenv()
 
 # Khởi tạo Client LLM (Local)
 client = AsyncOpenAI(
-    base_url="http://172.26.0.1:11434/v1",  # Đảm bảo IP này trỏ đúng vào WSL/Ollama của bạn
-    api_key="ollama"
+    base_url=os.getenv("GROQ_API_BASE"), 
+    api_key=os.getenv("GROQ_API_KEY")
 )
 
 # Khởi tạo VectorDB (Lưu ở thư mục local ./chroma_cv_db)
@@ -43,7 +45,7 @@ async def extract_cv_profile(raw_text: str):
     prompt = """Bạn là một chuyên gia nhân sự AI. Hãy trích xuất thông tin từ CV sau và trả về ĐÚNG định dạng JSON với các key sau (Tuyệt đối tuân thủ cấu trúc này):
 
 1. "job_position": "Vị trí ứng tuyển hoặc chức danh chính (VD: Data Engineer). Tự suy luận dựa vào skills và experience nếu không ghi rõ bắt buộc phải có."
-2. "total_experience_years": Tổng số năm kinh nghiệm làm việc (Chỉ trả về số nguyên, ví dụ: 3. Fresher thì là 0).
+2. "total_experience_years": Tổng số năm kinh nghiệm làm việc, đọc phần work_experience theo thời gian (Nếu work_experience có thông tin thì ít nhất trả về 1,Chỉ trả về số nguyên, ví dụ: 3.).
 
 # BẮT ĐẦU 5 TIÊU CHÍ LÕI:
 3. "basic_information": { "name": "", "email": "", "phone": "", "address": "","date_of_birth": "YYYY-MM-DD", "status": "Completed" }
@@ -57,7 +59,7 @@ async def extract_cv_profile(raw_text: str):
 
 CHỈ TRẢ VỀ JSON HỢP LỆ. KHÔNG BÌNH LUẬN GÌ THÊM.
 CV Text:
-""" + raw_text[:4000]
+""" + raw_text.strip()
 
     messages = [
         {"role": "system", "content": "You are a precise JSON data extractor. You must output valid JSON only."},
@@ -65,9 +67,9 @@ CV Text:
     ]
 
     response = await client.chat.completions.create(
-        model="qwen2.5:3b",
+        model=os.getenv("AGENT_UPLOAD_MODEL"), 
         messages=messages,
-        temperature=0.0  # Giữ ở mức 0 để output JSON ổn định nhất
+        temperature=0.0
     )
     
     raw_result = response.choices[0].message.content
@@ -95,13 +97,14 @@ async def index_cv(
         # 2. Lưu file tạm với tên file chính là ID vừa tạo
         with open(pdf_path, "wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
-
+        print(f"DEBUG: Checking file at {pdf_path}, exists: {os.path.exists(pdf_path)}")
         # 3. Extract Text bằng opendataloader
         opendataloader_pdf.convert(
             input_path=[pdf_path],
             output_dir=temp_dir,
             format="json",
-            hybrid="docling-fast"
+            hybrid="docling-fast",
+            hybrid_url="http://cv_pdf_parser:5002"
         )
         
         with open(json_path, 'r', encoding='utf-8') as f:

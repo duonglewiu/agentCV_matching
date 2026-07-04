@@ -1,0 +1,29 @@
+version: '3.8'
+
+services:
+  ai-api:
+    build: .
+    container_name: cv_matching_api
+    ports:
+      - "8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./chroma_cv_db:/app/chroma_cv_db
+      - ./temp_uploads:/app/temp_uploads
+    networks:
+      - cv_net
+    restart: always
+
+  pdf-parser:
+    build: .
+    container_name: cv_pdf_parser
+    # Ép buộc server lắng nghe trên tất cả interface mạng
+    command: opendataloader-pdf-hybrid --host 0.0.0.0 --port 5002
+    networks:
+      - cv_net
+    restart: always
+
+networks:
+  cv_net:
+    driver: bridge

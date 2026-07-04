@@ -1,19 +1,22 @@
+import os
 import json
 import re
 import httpx
+from dotenv import load_dotenv
 from openai import AsyncOpenAI
 from langchain_chroma import Chroma
 from langchain_huggingface import HuggingFaceEmbeddings
 
+load_dotenv()
+
 # Khởi tạo lại client Ollama cho Agent này
 client = AsyncOpenAI(
-    base_url="http://172.26.0.1:11434/v1",  
-    api_key="ollama"
+    base_url=os.getenv("GROQ_API_BASE"), 
+    api_key=os.getenv("GROQ_API_KEY")
 )
-
 # Thêm biến lưu địa chỉ API của Backend
-BACKEND_WEBHOOK_URL = "https://unvaried-drool-exfoliate.ngrok-free.dev/api/v1/cvs/quality-score"
-
+BACKEND_WEBHOOK_URL = "http://14.9.0.21:5226/api/v1/cvs/quality-score"
+# BACKEND_GET_SCORE_URL = "https://api.cv.nobisoft.com.vn/api/v1/cvs/quality-score"
 # Khởi tạo kết nối vào kho Rubric (Chỉ chạy 1 lần khi start server)
 embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
 rubric_db = Chroma(
@@ -41,32 +44,32 @@ async def calculate_base_score_bg(cv_id: str, profile_data: dict):
         rubric_context = "\n\n".join([doc.page_content for doc in retrieved_docs])
         
         # --- BƯỚC 2: THIẾT KẾ PROMPT KÈM LUẬT CHẤM ---
-        prompt = f"""Bạn là Chuyên gia Nhân sự cấp cao. Hãy đánh giá hồ sơ ứng viên dưới đây dựa TRỰC TIẾP vào TÀI LIỆU TIÊU CHÍ CHẤM ĐIỂM của công ty.
+        prompt = f"""Bạn là Chuyên gia Nhân sự cấp cao. Hãy đánh giá hồ sơ ứng viên dưới đây.
 
-TÀI LIỆU TIÊU CHÍ CHẤM ĐIỂM CỦA CÔNG TY (RAG Context):
-{rubric_context}
+    TÀI LIỆU TIÊU CHÍ CHẤM ĐIỂM CỦA CÔNG TY (RAG Context):
+    {rubric_context}
 
-HỒ SƠ ỨNG VIÊN (JSON):
-{json.dumps(profile_data, ensure_ascii=False)}
+    HỒ SƠ ỨNG VIÊN (JSON):
+    {json.dumps(profile_data, ensure_ascii=False)}
 
-YÊU CẦU:
-1. Đọc kỹ tài liệu tiêu chí và đối chiếu với hồ sơ.
-2. Trích xuất chính xác 5 đầu điểm thành phần theo đúng các mức điểm (0.0 đến 5.0) quy định trong tài liệu.
-3. Tính tổng điểm (base_score) = Tổng của 5 điểm thành phần.
+    YÊU CẦU:
+    1. Đọc kỹ tài liệu tiêu chí và đối chiếu với hồ sơ.
+    2. Trích xuất chính xác 5 đầu điểm thành phần theo đúng các mức điểm quy định trong tài liệu.
+    3. Tính tổng điểm (base_score) = Tổng của 5 điểm thành phần. (Tối đa 100 điểm).
 
-CHỈ TRẢ VỀ JSON ĐÚNG ĐỊNH DẠNG SAU ( điểm tự chấm score dựa vào tài liệu RAG), KHÔNG GIẢI THÍCH GÌ THÊM:
-{{
-    "scores_breakdown": {{
-        "basic_information": {{"score":, "reason": "Giải thích dựa trên tiêu chí..."}},
-        "self_evaluation": {{"score":, "reason": "Giải thích..."}},
-        "education": {{"score":, "reason": "Giải thích..."}},
-        "work_experience": {{"score":, "reason": "Giải thích..."}},
-        "skills_specialties": {{"score":, "reason": "Giải thích..."}}
-    }},
-    "base_score": 12.0,
-    "overall_reason": "Tóm tắt đánh giá nền tảng tổng quan một cách chi tiết? vì sao chấm điểm như thế? ."
-}}
-"""
+    CHỈ TRẢ VỀ JSON ĐÚNG ĐỊNH DẠNG SAU (điểm tự chấm score dựa vào tài liệu), KHÔNG GIẢI THÍCH GÌ THÊM:
+    {{
+        "scores_breakdown": {{
+            "basic_information": {{"score": 8, "reason": "Giải thích..."}},
+            "self_evaluation": {{"score": 7, "reason": "Giải thích..."}},
+            "education": {{"score": 12, "reason": "Giải thích..."}},
+            "work_experience": {{"score": 25, "reason": "Giải thích..."}},
+            "skills_specialties": {{"score": 30, "reason": "Giải thích..."}}
+        }},
+        "base_score": 82,
+        "overall_reason": "Tóm tắt đánh giá nền tảng tổng quan chi tiết..."
+    }}
+    """
 
         messages = [
             {"role": "system", "content": "You are a strict technical HR evaluator. Output valid JSON only."},
@@ -75,7 +78,7 @@ CHỈ TRẢ VỀ JSON ĐÚNG ĐỊNH DẠNG SAU ( điểm tự chấm score dự
 
         # --- BƯỚC 3: GỌI LLM CHẤM ĐIỂM ---
         response = await client.chat.completions.create(
-            model="qwen2.5:3b",
+            model=os.getenv("AGENT_BASE_SCORE_MODEL"), # <--- Mô hình cấu hình từ .env
             messages=messages,
             temperature=0.1 # Giữ nguyên temperature thấp để đảm bảo tính ổn định
         )

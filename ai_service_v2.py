@@ -9,10 +9,9 @@ from fastapi import APIRouter, HTTPException
 router = APIRouter()
 
 client = AsyncOpenAI(
-    base_url="http://172.26.0.1:11434/v1",  
+    base_url="http://172.17.0.1:11434/v1",  # IP nội bộ bất khả chiến bại
     api_key="ollama"
 )
-
 class QueryRequest(BaseModel):
     text: str = Field(..., example="Tìm Data Engineer 2 năm kinh nghiệm biết Python và PySpark")
 
